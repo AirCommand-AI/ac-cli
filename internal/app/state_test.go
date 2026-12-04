@@ -42,7 +42,7 @@ func (f *fakeSessionControl) AttachSession(_ context.Context, s daemonclient.Ses
 	f.attaches = append(f.attaches, s)
 	return nil
 }
-func (f *fakeSessionControl) SubscribeSession(_ context.Context, _ int, handle func(daemonclient.SessionMessage) error) error {
+func (f *fakeSessionControl) SubscribeSession(_ context.Context, _ int, agentID string, handle func(daemonclient.SessionMessage) error) error {
 	for _, m := range f.messages {
 		if err := handle(m); err != nil {
 			return err
@@ -76,7 +76,7 @@ func TestStateReportsOnlyToDaemon(t *testing.T) {
 	}
 }
 
-func (f *fakeSessionControl) AckSession(_ context.Context, _ int, offset int64) error {
+func (f *fakeSessionControl) AckSession(_ context.Context, _ int, _ string, offset int64) error {
 	f.acks = append(f.acks, offset)
 	return nil
 }

@@ -23,19 +23,19 @@ func (a *App) listenDaemon(workstream, agentID string) error {
 	}
 	for attempt := 0; ; attempt++ {
 		detached := false
-		err := client.SubscribeSession(context.Background(), process.SessionPID, func(msg daemonclient.SessionMessage) error {
+		err := client.SubscribeSession(context.Background(), process.SessionPID, agentID, func(msg daemonclient.SessionMessage) error {
 			switch msg.Type {
 			case "connect":
 				// Joining without a workstream waits in the daemon until placement.
 				if msg.AgentID != agentID {
-					return fmt.Errorf("daemon connected the wrong agent")
+					return fmt.Errorf("daemon connected agent %s instead of %s", msg.AgentID, agentID)
 				}
 			case "wake":
 				if _, err := fmt.Fprintln(a.outputWriter(), msg.Line); err != nil {
 					return err
 				}
 				// Record what was printed so a restarted listener does not replay it.
-				if err := client.AckSession(context.Background(), process.SessionPID, msg.Offset); err != nil {
+				if err := client.AckSession(context.Background(), process.SessionPID, agentID, msg.Offset); err != nil {
 					fmt.Fprintf(a.errorWriter(), "Could not record delivery with the daemon: %v\n", err)
 				}
 			case "nudge", "interrupt":

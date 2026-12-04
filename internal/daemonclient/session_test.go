@@ -20,7 +20,7 @@ func TestSubscribeSessionStreamsAfterEnvelope(t *testing.T) {
 				t.Error(err)
 				return
 			}
-			if req["op"] != "session.subscribe" || req["sessionPid"] != float64(42) {
+			if req["op"] != "session.subscribe" || req["sessionPid"] != float64(42) || req["agentId"] != "agm_test" {
 				t.Errorf("request: %+v", req)
 			}
 			_, _ = io.WriteString(server, "{\"ok\":true}\n{\"type\":\"connect\",\"agentId\":\"agm_test\",\"offset\":23}\n{\"type\":\"wake\",\"line\":\"Task 9 assigned\"}\n{\"type\":\"detached\",\"reason\":\"pi closed\"}\n")
@@ -30,7 +30,7 @@ func TestSubscribeSessionStreamsAfterEnvelope(t *testing.T) {
 	var messages []SessionMessage
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if err := client.SubscribeSession(ctx, 42, func(m SessionMessage) error { messages = append(messages, m); return nil }); err != nil {
+	if err := client.SubscribeSession(ctx, 42, "agm_test", func(m SessionMessage) error { messages = append(messages, m); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if len(messages) != 3 || messages[0].Offset != 23 || messages[1].Line != "Task 9 assigned" || messages[2].Reason != "pi closed" {

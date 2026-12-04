@@ -14,9 +14,9 @@ type SessionControl interface {
 	Status(context.Context) (daemonclient.Status, error)
 	ClaimSession(context.Context, string, string) (daemonclient.SessionClaim, error)
 	AttachSession(context.Context, daemonclient.SessionAttach) error
-	SubscribeSession(context.Context, int, func(daemonclient.SessionMessage) error) error
+	SubscribeSession(context.Context, int, string, func(daemonclient.SessionMessage) error) error
 	SessionEvent(context.Context, int, string, string) error
-	AckSession(context.Context, int, int64) error
+	AckSession(context.Context, int, string, int64) error
 	DetachFrom(context.Context, string, int, string) error
 }
 

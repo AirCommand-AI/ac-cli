@@ -132,8 +132,10 @@ func (c Client) SessionEvent(ctx context.Context, pid int, kind, logical string)
 	}
 	return c.call(ctx, request, nil)
 }
-func (c Client) AckSession(ctx context.Context, pid int, offset int64) error {
-	return c.call(ctx, map[string]any{"op": "session.ack", "sessionPid": pid, "offset": offset}, nil)
+
+// AckSession records delivery for the named agent; a session can hold several.
+func (c Client) AckSession(ctx context.Context, pid int, agentID string, offset int64) error {
+	return c.call(ctx, map[string]any{"op": "session.ack", "sessionPid": pid, "agentId": agentID, "offset": offset}, nil)
 }
 func (c Client) LookupSession(ctx context.Context, sessionID string) (SessionLookup, error) {
 	var result SessionLookup
@@ -144,7 +146,8 @@ func (c Client) LookupSession(ctx context.Context, sessionID string) (SessionLoo
 // SubscribeSession holds one local socket open. The daemon's normal response
 // envelope precedes streaming event lines. Cancellation closes the connection
 // so a restarted daemon can be retried by the caller without a stuck reader.
-func (c Client) SubscribeSession(ctx context.Context, pid int, handle func(SessionMessage) error) error {
+// The agent is named because one session can hold several attached agents.
+func (c Client) SubscribeSession(ctx context.Context, pid int, agentID string, handle func(SessionMessage) error) error {
 	if c.SocketPath == "" {
 		return errors.New("daemon socket path is empty")
 	}
@@ -162,7 +165,7 @@ func (c Client) SubscribeSession(ctx context.Context, pid int, handle func(Sessi
 	if err := conn.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		return err
 	}
-	if err := json.NewEncoder(conn).Encode(map[string]any{"op": "session.subscribe", "sessionPid": pid}); err != nil {
+	if err := json.NewEncoder(conn).Encode(map[string]any{"op": "session.subscribe", "sessionPid": pid, "agentId": agentID}); err != nil {
 		return err
 	}
 	_ = conn.SetWriteDeadline(time.Time{})

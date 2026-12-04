@@ -124,19 +124,14 @@ func serveSession(ctx context.Context, conn net.Conn, reader *bufio.Reader, s Su
 			sessionFailure(conn, "internal", e)
 			return
 		}
-		for _, a := range list {
-			if a.Kind == "attached" && a.PID == req.SessionPID {
-				req.AgentID = a.AgentID
-				break
-			}
-		}
+		req.AgentID = sessionAgent(list, req.SessionPID)
 	}
 	if req.Op == "session.subscribe" && req.AgentID == "" {
 		if req.SessionPID <= 0 || !peercred.Descendant(peer, req.SessionPID) {
 			sessionFailure(conn, "invalid", fmt.Errorf("socket peer is not a descendant of sessionPid"))
 			return
 		}
-		servePendingSubscribe(ctx, conn, m, req.SessionPID, req.SessionID)
+		servePendingSubscribe(ctx, conn, m, req.SessionPID, req.SessionID, "")
 		return
 	}
 	if req.AgentID == "" {
@@ -144,11 +139,13 @@ func serveSession(ctx context.Context, conn net.Conn, reader *bufio.Reader, s Su
 		return
 	}
 	d, found := m.Attached(req.AgentID)
+	// A named agent not yet attached to this session (a join still being
+	// placed) waits here for that agent, never for another one.
+	if (!found || d.SessionPID != req.SessionPID) && req.Op == "session.subscribe" && req.SessionPID > 0 && peercred.Descendant(peer, req.SessionPID) {
+		servePendingSubscribe(ctx, conn, m, req.SessionPID, req.SessionID, req.AgentID)
+		return
+	}
 	if !found {
-		if req.Op == "session.subscribe" && req.SessionPID > 0 && peercred.Descendant(peer, req.SessionPID) {
-			servePendingSubscribe(ctx, conn, m, req.SessionPID, req.SessionID)
-			return
-		}
 		sessionFailure(conn, "not_found", os.ErrNotExist)
 		return
 	}
@@ -157,7 +154,7 @@ func serveSession(ctx context.Context, conn net.Conn, reader *bufio.Reader, s Su
 		return
 	}
 	if req.Op == "session.subscribe" && (d.State == "stopped" && d.Reason == "pi conversation changed" || req.SessionID != "" && d.SessionID != "" && req.SessionID != d.SessionID) {
-		servePendingSubscribe(ctx, conn, m, req.SessionPID, req.SessionID)
+		servePendingSubscribe(ctx, conn, m, req.SessionPID, req.SessionID, req.AgentID)
 		return
 	}
 	if req.SessionID != "" && d.SessionID != "" && req.SessionID != d.SessionID {
@@ -223,7 +220,7 @@ func serveSession(ctx context.Context, conn net.Conn, reader *bufio.Reader, s Su
 
 // The byte offset advances only when the client explicitly acks. A reconnect
 // starts at that durable offset; no wake is consumed merely by disconnecting.
-func servePendingSubscribe(ctx context.Context, conn net.Conn, m sessionManager, pid int, sessionID string) {
+func servePendingSubscribe(ctx context.Context, conn net.Conn, m sessionManager, pid int, sessionID, agentID string) {
 	start := sup.SessionProcessStart(pid)
 	if start == "" {
 		sessionFailure(conn, "invalid", fmt.Errorf("session process is not alive"))
@@ -239,7 +236,7 @@ func servePendingSubscribe(ctx context.Context, conn net.Conn, m sessionManager,
 	find := func() (sup.AgentDefinition, bool) {
 		list, _ := mListAttached(m)
 		for _, d := range list {
-			if d.SessionPID == pid && d.SessionStart == start && d.State == "running" && (sessionID == "" || d.SessionID == "" || sessionID == d.SessionID) {
+			if (agentID == "" || d.AgentID == agentID) && d.SessionPID == pid && d.SessionStart == start && d.State == "running" && (sessionID == "" || d.SessionID == "" || sessionID == d.SessionID) {
 				return d, true
 			}
 		}
@@ -262,6 +259,25 @@ func servePendingSubscribe(ctx context.Context, conn net.Conn, m sessionManager,
 			}
 		}
 	}
+}
+
+// sessionAgent picks the agent a request naming only a session means: agents
+// the person stopped or took out of a workstream are skipped, and a running
+// one is preferred. Listeners name their agent and do not rely on this.
+func sessionAgent(list []sup.AgentStatus, pid int) string {
+	pick := ""
+	for _, a := range list {
+		if a.Kind != "attached" || a.PID != pid || sup.DeliberatelyStopped(a.State, a.Reason) {
+			continue
+		}
+		if a.State == "running" {
+			return a.AgentID
+		}
+		if pick == "" {
+			pick = a.AgentID
+		}
+	}
+	return pick
 }
 func mListAttached(m sessionManager) ([]sup.AgentDefinition, error) {
 	l, ok := m.(interface {

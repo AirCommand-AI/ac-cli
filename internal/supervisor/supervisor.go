@@ -496,7 +496,7 @@ func (m *Manager) Stop(ctx context.Context, name string) error {
 	}
 	if a.def.Kind == "attached" {
 		a.def.State = "stopped"
-		a.def.Reason = "stopped locally"
+		a.def.Reason = ReasonStoppedLocally
 		m.emitAttached(a, "dashboard_stop", "", a.def.Reason)
 		return m.save(a) // Do not kill the person's session or release its lock.
 	}
@@ -853,7 +853,8 @@ func (m *Manager) poll(ctx context.Context, a *managed) error {
 		if a.def.Kind == "attached" {
 			if a.def.State == "running" {
 				a.def.State = "stopped"
-				a.def.Reason = "left the workstream"
+				a.def.Reason = ReasonLeftWorkstream
+				a.def.Workstream = ""
 				for ch := range a.wakes {
 					select {
 					case ch <- struct{}{}:

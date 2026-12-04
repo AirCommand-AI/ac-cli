@@ -268,6 +268,20 @@ func (m *Manager) Attach(claim *Claim, p Attachment) error {
 	}
 	return nil
 }
+
+// Reasons an attached agent was stopped on purpose by the person.
+const (
+	ReasonLeftWorkstream = "left the workstream"
+	ReasonStoppedLocally = "stopped locally"
+	ReasonNoListener     = "no listener"
+)
+
+// DeliberatelyStopped reports an attached agent the person stopped or took out
+// of its workstream. Only a new attach starts it again; a listener does not.
+func DeliberatelyStopped(state, reason string) bool {
+	return state == "stopped" && (reason == ReasonLeftWorkstream || reason == ReasonStoppedLocally)
+}
+
 func (m *Manager) SessionConnected(agentID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -275,6 +289,9 @@ func (m *Manager) SessionConnected(agentID string) error {
 		if a.def.AgentID == agentID && a.def.Kind == "attached" {
 			if a.def.State == "stopped-by-dashboard" {
 				return fmt.Errorf("session stopped from dashboard")
+			}
+			if DeliberatelyStopped(a.def.State, a.def.Reason) {
+				return fmt.Errorf("session is stopped: %s", a.def.Reason)
 			}
 			if a.def.Program != "other" {
 				if a.def.State != "running" {
@@ -301,9 +318,17 @@ func (m *Manager) Detach(agentID, reason string) error {
 		if a.def.AgentID != agentID || a.def.Kind != "attached" {
 			continue
 		}
+		if reason == ReasonNoListener && DeliberatelyStopped(a.def.State, a.def.Reason) {
+			// A listener closing must not hide that the person stopped the agent.
+			return nil
+		}
 		a.attachedConnected = false
 		a.def.State = "stopped"
 		a.def.Reason = reason
+		if reason == ReasonLeftWorkstream {
+			// No credential remains there: stop reporting presence for it.
+			a.def.Workstream = ""
+		}
 		if err := m.save(a); err != nil {
 			return err
 		}
