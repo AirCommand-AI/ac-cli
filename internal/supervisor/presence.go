@@ -2,11 +2,13 @@ package supervisor
 
 import (
 	"context"
+	"errors"
 	"log"
 	"strings"
 	"time"
 
 	"github.com/AirCommand-AI/ac-cli/internal/agentstate"
+	"github.com/AirCommand-AI/ac-cli/internal/credentials"
 	"github.com/AirCommand-AI/ac-cli/internal/pidriver"
 )
 
@@ -86,6 +88,14 @@ func (m *Manager) progressPresence(ctx context.Context, a *managed) {
 	}
 	if a.def.Workstream == "" || now.Before(a.nextPresenceRetry) || !agentstate.Due(a.presenceReported, a.presence.State, a.lastPresenceReport, now) {
 		return
+	}
+	if a.def.Kind == "attached" {
+		// An agent that left before leaving cleared its workstream (aircom
+		// < v0.33.1) still names it; report nothing once its credential is gone.
+		if _, err := credentials.NewStore(m.Home).FindByAgent(a.def.Workstream, a.def.AgentID); errors.Is(err, credentials.ErrNoAgentCredential) {
+			m.forgetWorkstream(a)
+			return
+		}
 	}
 	current, def, report := a.presence.State, a.def, m.StateReport
 	// Stamp the report when it is sent: an event processed during this pass

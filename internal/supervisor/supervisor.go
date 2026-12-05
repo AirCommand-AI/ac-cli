@@ -844,6 +844,31 @@ func (m *Manager) tickAgent(ctx context.Context, a *managed) error {
 	}
 	return nil
 }
+
+// forgetWorkstream ends an attached agent's membership on this machine once
+// its credential is gone: it stops if running, and with no workstream it is
+// no longer polled for or reported on. Only a new join attaches it again.
+func (m *Manager) forgetWorkstream(a *managed) {
+	if a.def.Workstream == "" && a.def.State != "running" {
+		return
+	}
+	a.def.Workstream = ""
+	if a.def.State == "running" {
+		a.def.State = "stopped"
+		a.def.Reason = ReasonLeftWorkstream
+		for ch := range a.wakes {
+			select {
+			case ch <- struct{}{}:
+			default:
+			}
+		}
+		m.emitAttached(a, "session_exited", "", a.def.Reason)
+	}
+	if err := m.save(a); err != nil {
+		log.Printf("supervisor: forget workstream %s: %v", a.def.Name, err)
+	}
+}
+
 func (m *Manager) poll(ctx context.Context, a *managed) error {
 	store := listenstore.NewStore(m.Home)
 	cred, err := credentials.NewStore(m.Home).FindByAgent(a.def.Workstream, a.def.AgentID)
@@ -851,18 +876,8 @@ func (m *Manager) poll(ctx context.Context, a *managed) error {
 		// An attached agent that left its workstream has no credential there any
 		// more: stop it instead of retrying (and failing) every tick.
 		if a.def.Kind == "attached" {
-			if a.def.State == "running" {
-				a.def.State = "stopped"
-				a.def.Reason = ReasonLeftWorkstream
-				a.def.Workstream = ""
-				for ch := range a.wakes {
-					select {
-					case ch <- struct{}{}:
-					default:
-					}
-				}
-				m.emitAttached(a, "session_exited", "", a.def.Reason)
-				_ = m.save(a)
+			if errors.Is(err, credentials.ErrNoAgentCredential) {
+				m.forgetWorkstream(a)
 			}
 			a.nextPoll = m.now().Add(30 * time.Second)
 			return nil

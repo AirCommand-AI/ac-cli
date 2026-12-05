@@ -163,6 +163,10 @@ func (s *Store) FindByWorkstream(workstreamCode string) (Credential, error) {
 	return credential, nil
 }
 
+// ErrNoAgentCredential: this machine holds no credential for the agent in that
+// workstream (it left, or joined somewhere else).
+var ErrNoAgentCredential = errors.New("no credentials for agent in workstream")
+
 func (s *Store) FindByAgent(workstreamCode string, agentID string) (Credential, error) {
 	if err := s.CheckLayout(); err != nil {
 		return Credential{}, err
@@ -172,14 +176,14 @@ func (s *Store) FindByAgent(workstreamCode string, agentID string) (Credential, 
 		return Credential{}, err
 	}
 	if !found {
-		return Credential{}, errors.New("no credentials for agent in workstream")
+		return Credential{}, ErrNoAgentCredential
 	}
 	credential, err := credentialFromFile(file, storagepath.FilenameComponent(agentID))
 	if err != nil {
 		return Credential{}, err
 	}
 	if credential.AgentID != agentID || credential.WorkstreamCode != workstreamCode {
-		return Credential{}, errors.New("no credentials for agent in workstream")
+		return Credential{}, ErrNoAgentCredential
 	}
 	return credential, nil
 }
