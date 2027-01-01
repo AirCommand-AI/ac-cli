@@ -18,6 +18,11 @@ steps:
       - go vet ./...
     timeout_in_minutes: 20
 
+  - label: "pi add-on tests"
+    key: pi
+    command: cd adapters/pi && bun test
+    timeout_in_minutes: 20
+
   - label: "Known vulnerabilities"
     key: vulnerabilities
     command: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
