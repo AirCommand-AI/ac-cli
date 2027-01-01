@@ -1,0 +1,24 @@
+# The checks of ac-cli. Tests only: nothing here deploys.
+# Runs on the shared test machine (bm-deployer/server/tests), which provides ci-go-test:
+# `go test` that fails when a test skips itself.
+agents:
+  queue: test-machine
+
+steps:
+  - label: "Go tests"
+    key: go
+    # Needs tmux. "legacy HTTP": tests of a listener that the daemon replaced.
+    command: ci-go-test --may-skip "legacy HTTP" ./...
+    timeout_in_minutes: 20
+
+  - label: "Go: build and vet"
+    key: build
+    command:
+      - just build
+      - go vet ./...
+    timeout_in_minutes: 20
+
+  - label: "Known vulnerabilities"
+    key: vulnerabilities
+    command: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+    timeout_in_minutes: 20
